@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Reaction Game</title>
+
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;800&display=swap');
+
+    body {
+      margin: 0;
+      background: radial-gradient(circle at center, #0a0a0f, #000000);
+      color: #00ffff;
+      font-family: 'Orbitron', monospace;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: 100vh;
+    }
+
+    .game-container {
+      width: 520px;
+      padding: 40px 60px;
+      text-align: center;
+      background: rgba(0, 0, 0, 0.85);
+      border: 3px solid #00ffff;
+      box-shadow: 0 0 25px #00ffff, inset 0 0 15px #00ffff;
+    }
+
+    h1 {
+      margin: 0 0 20px 0;
+      font-size: 32px;
+      letter-spacing: 3px;
+      text-shadow: 0 0 12px #00ffff;
+    }
+
+    .status {
+      font-size: 22px;
+      margin-top: 10px;
+      min-height: 30px;
+    }
+
+    .countdown {
+      font-size: 72px;
+      margin: 25px 0;
+      color: #ff00ff;
+      text-shadow: 0 0 18px #ff00ff;
+      min-height: 80px;
+    }
+
+    .timer {
+      font-size: 40px;
+      margin: 10px 0;
+      color: #00ff99;
+      text-shadow: 0 0 12px #00ff99;
+    }
+
+    .winner {
+      margin-top: 25px;
+      font-size: 26px;
+      color: #ffff00;
+      text-shadow: 0 0 12px #ffff00;
+      min-height: 34px;
+    }
+
+    .footer {
+      margin-top: 30px;
+      font-size: 12px;
+      letter-spacing: 2px;
+      color: #666;
+    }
+  </style>
+
+</head>
+<body>
+
+  <div class="game-container">
+    <h1>REACTION GAME</h1>
+
+```
+<div class="status" id="status">Waiting for Pico…</div>
+
+<div class="countdown" id="countdown"></div>
+
+<div class="timer" id="timer">0.000 s</div>
+
+<div class="winner" id="winner"></div>
+
+<div class="footer">CYBER ARCADE MODE</div>
+```
+
+  </div>
+
+  <script>
+    const statusEl = document.getElementById("status");
+    const countdownEl = document.getElementById("countdown");
+    const timerEl = document.getElementById("timer");
+    const winnerEl = document.getElementById("winner");
+
+    let lastMessage = "";
+    let timerInterval = null;
+    let startTime = 0;
+    let waitingForGo = false;
+
+    /* ========== TIMER CONTROL ========== */
+
+    function startTimer() {
+      startTime = performance.now();
+      timerInterval = setInterval(() => {
+        const elapsed = (performance.now() - startTime) / 1000;
+        timerEl.textContent = elapsed.toFixed(3) + " s";
+      }, 10);
+    }
+
+    function stopTimer() {
+      if (timerInterval) {
+        clearInterval(timerInterval);
+        timerInterval = null;
+      }
+    }
+
+    /* ========== ROUND FLOW ========== */
+
+    async function showWinnerScreen(winner, time) {
+      stopTimer();
+
+      statusEl.textContent = "ROUND FINISHED";
+      winnerEl.textContent = `PLAYER ${winner} WINS — ${time}s`;
+      countdownEl.textContent = "";
+
+      // Wait 3 seconds on winner screen
+      await sleep(3000);
+
+      // Then start next round sequence
+      startCountdown();
+    }
+
+    async function startCountdown() {
+      statusEl.textContent = "GET READY...";
+      winnerEl.textContent = "";
+      timerEl.textContent = "0.000 s";
+      countdownEl.textContent = "";
+
+      // 1 second pause before countdown
+      await sleep(1000);
+
+      // 3...2...1...
+      for (let i = 3; i > 0; i--) {
+        countdownEl.textContent = i;
+        await sleep(1000);
+      }
+
+      countdownEl.textContent = "WAIT FOR GO...";
+      statusEl.textContent = "ARMED — WAITING FOR PICO";
+
+      // Tell Pico to prepare the round
+      await fetch("/start");
+
+      waitingForGo = true;
+    }
+
+    /* ========== POLLING PICO ========== */
+
+    async function pollPico() {
+      try {
+        const res = await fetch("/listen");
+        const data = await res.json();
+
+        if (data.message && data.message !== lastMessage) {
+          lastMessage = data.message;
+
+          /* ---------- PICO SAYS GO ---------- */
+          if (data.message === "GO" && waitingForGo) {
+            waitingForGo = false;
+
+            statusEl.textContent = "REACTION ROUND LIVE";
+            countdownEl.textContent = "GO!";
+
+            setTimeout(() => {
+              countdownEl.textContent = "";
+            }, 300);
+
+            startTimer();
+          }
+
+          /* ---------- PICO SAYS WINNER ---------- */
+          else if (data.message.startsWith("WINNER")) {
+
+            // Expected format: WINNER:1,TIME:0.243
+            const parts = data.message.split(",");
+            const winner = parts[0].split(":")[1];
+            const time = parts[1].split(":")[1];
+
+            await showWinnerScreen(winner, time);
+          }
+
+          /* ---------- OTHER PICO STATUS ---------- */
+          else {
+            statusEl.textContent = data.message;
+          }
+        }
+      } catch (err) {
+        statusEl.textContent = "ERROR CONNECTING TO PICO";
+      }
+
+      setTimeout(pollPico, 100);
+    }
+
+    /* ========== UTILS ========== */
+
+    function sleep(ms) {
+      return new Promise(resolve => setTimeout(resolve, ms));
+    }
+
+    /* ========== START SYSTEM ========== */
+
+    pollPico();
+    startCountdown();
+
+  </script>
+
+</body>
+</html>
